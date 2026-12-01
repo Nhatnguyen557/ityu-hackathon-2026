@@ -135,7 +135,7 @@ export const LANDING_COPY: Record<Lang, LandingCopy> = {
   vi: {
     docTitle: 'Hackathon 2026 - Sơ đồ cắt vải 2D',
     skipLink: 'Chuyển tới nội dung đề bài',
-    contestTitle: 'Hackathon 2026 - Sơ đồ cắt vải 2D',
+    contestTitle: 'Hackathon 2026',
     themeToDark: 'Nền tối',
     themeToLight: 'Nền sáng',
     themeAriaLabel: 'Chuyển đổi chế độ hiển thị sáng hoặc tối',
@@ -163,7 +163,7 @@ export const LANDING_COPY: Record<Lang, LandingCopy> = {
       { id: 'manh-rap', label: '4. Ví dụ minh họa' },
       { id: 'hoi-dap', label: '5. Ghi chú' },
     ],
-    headingH1: 'Hackathon 2026 - Sơ đồ cắt vải 2D',
+    headingH1: 'Sơ đồ cắt vải 2D',
     specs: {
       domainLabel: 'Miền tấm vải',
       domainValue:
@@ -459,7 +459,7 @@ export const LANDING_COPY: Record<Lang, LandingCopy> = {
   en: {
     docTitle: 'Hackathon 2026 - 2D Garment Cutting Stock',
     skipLink: 'Skip to problem description',
-    contestTitle: 'Hackathon 2026 - 2D Garment Cutting Stock',
+    contestTitle: 'Hackathon 2026',
     themeToDark: 'Dark',
     themeToLight: 'Light',
     themeAriaLabel: 'Toggle light or dark appearance',
@@ -487,7 +487,7 @@ export const LANDING_COPY: Record<Lang, LandingCopy> = {
       { id: 'manh-rap', label: '4. Sample Case' },
       { id: 'hoi-dap', label: '5. Notes' },
     ],
-    headingH1: 'Hackathon 2026 - 2D Garment Cutting Stock',
+    headingH1: '2D Garment Cutting Stock',
     specs: {
       domainLabel: 'Sheet Domain',
       domainValue:
