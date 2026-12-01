@@ -42,6 +42,7 @@ export type ErrorCode =
   | 'OUT_OF_SHEET'
   | 'GAP_VIOLATION'
   | 'INCOMPLETE_KIT'
+  | 'INSUFFICIENT_FABRIC'
   | 'NOT_SIMPLE';
 
 export interface CheckError {
