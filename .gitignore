@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.DS_Store
+*.local
+.vercel
+.env*
+
+# Local-only 3D visualizer, sample solver & internal docs
+index.html
+src/main.ts
+src/scene.ts
+src/ui.ts
+src/style.css
+src/sample.ts
+src/shelfPlacer.ts
+tests/checker.test.ts
+docs/
