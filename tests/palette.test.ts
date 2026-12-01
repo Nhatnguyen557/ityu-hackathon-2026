@@ -3,8 +3,6 @@ import indexHtml from '../index.html?raw';
 import appCss from '../src/styles/app.css?raw';
 import {
   CSS_VAR_MAP,
-  DARK_CSS_VAR_MAP,
-  LIGHT_CSS_VAR_MAP,
   PALETTE,
   THEME_TOKENS,
   withAlpha,
@@ -28,11 +26,10 @@ describe('strict palette with white background', () => {
     }
   });
 
-  it('converts palette hexes to rgba via withAlpha and provides light/dark maps', () => {
+  it('converts palette hexes to rgba via withAlpha and provides the app palette', () => {
     expect(withAlpha(PALETTE.NAVY, 0.5)).toBe('rgba(33, 36, 77, 0.5)');
     expect(THEME_TOKENS.bgPrimary).toBe(PALETTE.WHITE);
-    expect(LIGHT_CSS_VAR_MAP['--bg-primary']).toBe(PALETTE.WHITE);
-    expect(DARK_CSS_VAR_MAP['--bg-primary']).toBe(PALETTE.NAVY);
+    expect(CSS_VAR_MAP['--bg-primary']).toBe(PALETTE.WHITE);
     expect(Object.keys(CSS_VAR_MAP).length).toBeGreaterThan(15);
   });
 
