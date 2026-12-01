@@ -4,7 +4,7 @@ Online Page for **2D Garment Cutting Stock**, built by **Vite + TypeScript**.
 
 - **URL:** https://ityuhackathon2026.vercel.app
 
-## Cấu trúc mã nguồn
+## Structure
 
 ```text
 .
