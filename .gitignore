@@ -6,7 +6,6 @@ dist/
 .env*
 
 # Local-only 3D visualizer, sample solver & internal docs
-index.html
 src/main.ts
 src/scene.ts
 src/ui.ts
