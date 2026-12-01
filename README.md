@@ -1,6 +1,6 @@
 # Hackathon 2026
 
-Online Page for **2D Garment Cutting Stock**), built by **Vite + TypeScript**.
+Online Page for **2D Garment Cutting Stock**, built by **Vite + TypeScript**.
 
 - **URL:** https://ityuhackathon2026.vercel.app
 
