@@ -15,3 +15,6 @@ src/sample.ts
 src/shelfPlacer.ts
 tests/checker.test.ts
 docs/
+
+# Internal design notes
+DESIGN.md
