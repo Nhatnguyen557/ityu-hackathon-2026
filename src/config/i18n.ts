@@ -5,6 +5,45 @@ export type Locale = 'vi' | 'en';
 export interface CopyBundle {
   brandTitle: string;
   brandSubtitle: string;
+  pageTitle: string;
+  logoAlt: string;
+  inputTitle: string;
+  outputTitle: string;
+  outputHint: string;
+  sampleHint: string;
+  uploadJson: string;
+  inputAria: string;
+  inputJsonError: string;
+  inputNeedsSheet: string;
+  inputPieceIdMissing: string;
+  inputInvalidRadius: (id: string) => string;
+  inputInvalidVertices: (id: string) => string;
+  addSet: string;
+  downloadBtn: string;
+  submitBtn: string;
+  closeBtn: string;
+  resultsEyebrow: string;
+  resultsTitle: string;
+  resultsSets: string;
+  resultsPieceCount: string;
+  resultsWasteRatio: string;
+  resultsWasteArea: string;
+  resultsFabricArea: string;
+  resultsElapsed: string;
+  resultsSecondsUnit: string;
+  resultsStatus: string;
+  resultsValid: string;
+  resultsInvalid: string;
+  languageControlLabel: string;
+  zoomGroupLabel: string;
+  centerSheet: string;
+  zoomOut: string;
+  zoomIn: string;
+  zoomValue: string;
+  sheetSizeAria: string;
+  sheetLengthInputAria: string;
+  sheetWidthInputAria: string;
+  rotateHandleAria: string;
   presets: Record<PresetId, { name: string; subtitle: string }>;
   pieceLabels: Record<string, string>;
   sizeLabel: string;
@@ -71,13 +110,57 @@ export interface CopyBundle {
   errBadRotDetail: string;
   errNonIntTitle: string;
   errNonIntDetail: string;
+  errUnknownPieceTitle: string;
+  errUnknownPieceDetail: string;
+  errInvalidPolygonTitle: string;
+  errInvalidPolygonDetail: (names: string) => string;
   errDefaultTitle: string;
+  errDefaultDetail: string;
 }
 
 export const I18N: Record<Locale, CopyBundle> = {
   vi: {
-    brandTitle: 'Hackathon 2026',
-    brandSubtitle: 'Sơ đồ Cắt Vải 2D',
+    brandTitle: 'IT HACKATHON 2026',
+    brandSubtitle: 'HCMIU',
+    pageTitle: 'IT Hackathon 2026 · Sơ đồ cắt vải 2D',
+    logoAlt: 'Logo iTyouth, Trường Đại học Quốc tế',
+    inputTitle: 'JSON đầu vào',
+    outputTitle: 'JSON đầu ra',
+    outputHint: 'Tự cập nhật theo các mảnh trên tấm vải.',
+    sampleHint: 'Chọn một trong {count} mẫu',
+    uploadJson: 'Mở tệp JSON',
+    inputAria: 'Nội dung JSON đầu vào',
+    inputJsonError: 'JSON không hợp lệ.',
+    inputNeedsSheet: 'Cần chiều dài, chiều rộng dương và danh sách mảnh.',
+    inputPieceIdMissing: 'Mỗi mảnh cần có mã ID.',
+    inputInvalidRadius: (id) => `Bán kính của mảnh ${id} không hợp lệ.`,
+    inputInvalidVertices: (id) => `Mảnh ${id} cần ít nhất 3 đỉnh.`,
+    addSet: '＋ Thêm cả bộ',
+    downloadBtn: 'Tải tệp',
+    submitBtn: 'Gửi bố trí',
+    closeBtn: 'Đóng',
+    resultsEyebrow: 'TỔNG KẾT CẮT VẢI',
+    resultsTitle: 'Kết quả xếp vải',
+    resultsSets: 'Số bộ',
+    resultsPieceCount: 'Số lượng mảnh',
+    resultsWasteRatio: 'Tỷ lệ vải thừa',
+    resultsWasteArea: 'Diện tích vải thừa',
+    resultsFabricArea: 'Tổng diện tích vải',
+    resultsElapsed: 'Thời gian xếp',
+    resultsSecondsUnit: 'giây',
+    resultsStatus: 'Trạng thái',
+    resultsValid: 'HỢP LỆ',
+    resultsInvalid: 'KHÔNG HỢP LỆ',
+    languageControlLabel: 'Chọn ngôn ngữ',
+    zoomGroupLabel: 'Điều khiển khung vải',
+    centerSheet: 'Căn giữa tấm vải',
+    zoomOut: 'Thu nhỏ',
+    zoomIn: 'Phóng to',
+    zoomValue: 'Mức thu phóng',
+    sheetSizeAria: 'Kích thước tấm vải',
+    sheetLengthInputAria: 'Chiều dài tấm vải',
+    sheetWidthInputAria: 'Chiều rộng tấm vải',
+    rotateHandleAria: 'Kéo nút để xoay mảnh tự do',
     presets: {
       shirt: {
         name: 'Bộ Áo',
@@ -112,8 +195,8 @@ export const I18N: Record<Locale, CopyBundle> = {
     paletteTypesUnit: 'loại',
     paletteHint: 'Kéo vào vải hoặc bấm + Thêm.',
     addBtn: '+ Thêm',
-    canvasHint: 'Kéo ra ngoài tấm vải để xóa · Click chọn rồi nhấn R để xoay 90°',
-    rotateBtn: 'Xoay 90° (R)',
+    canvasHint: 'Kéo nền để dịch · Kéo mảnh để di chuyển · ↻ xoay · Ctrl+Z hoàn tác · Ctrl+Y làm lại',
+    rotateBtn: 'Xoay tự do (R)',
     deleteBtn: 'Xóa (Del)',
     sheetLengthLabel: 'Chiều dài L',
     sheetWidthLabel: 'Chiều rộng W',
@@ -153,7 +236,7 @@ export const I18N: Record<Locale, CopyBundle> = {
       },
       {
         title: '2. Chỉ xoay, không lật',
-        body: () => 'Chỉ xoay 0°, 90°, 180°, 270°. Mảnh trái và phải là 2 mảnh riêng.',
+        body: () => 'Được xoay tự do nhưng không được lật. Mảnh trái và phải là 2 mảnh riêng.',
       },
       {
         title: '3. Khe dao cắt',
@@ -176,12 +259,12 @@ export const I18N: Record<Locale, CopyBundle> = {
         body: 'Kéo mảnh trên vải để xếp. Kéo mảnh ra ngoài mép tấm vải để xóa ngay.',
       },
       {
-        title: 'Chỉnh kích thước áo / quần',
-        body: 'Chọn kích thước S, M, L, XL ở thanh trên để phóng to/thu nhỏ các mảnh.',
+        title: 'Hoàn tác & Làm lại',
+        body: 'Nhấn Ctrl+Z để hoàn tác, Ctrl+Y hoặc Ctrl+Shift+Z để làm lại.',
       },
       {
         title: 'Xoay & Cắt ghép',
-        body: 'Click chọn mảnh rồi nhấn R để xoay 90°, Del để xóa, bấm Cắt & Ghép để xem hoạt ảnh.',
+        body: 'Kéo nút ↻ để xoay tự do; nhấn Del để xóa mảnh đã chọn.',
       },
     ],
     errOutOfSheetTitle: 'Lấn ra ngoài mép vải',
@@ -196,14 +279,58 @@ export const I18N: Record<Locale, CopyBundle> = {
     errInsufficientFabricTitle: 'Thiếu vải để cắt',
     errInsufficientFabricDetail: 'Mảnh đặt lên vùng đã cắt; không thể cắt thêm bộ này.',
     errBadRotTitle: 'Góc xoay không hợp lệ',
-    errBadRotDetail: 'Chỉ hỗ trợ xoay 0°, 90°, 180° hoặc 270°.',
+    errBadRotDetail: 'Góc xoay phải là một số hữu hạn.',
     errNonIntTitle: 'Tọa độ chưa nguyên',
     errNonIntDetail: 'Vị trí các mảnh phải là số nguyên (mm).',
+    errUnknownPieceTitle: 'Không tìm thấy mảnh',
+    errUnknownPieceDetail: 'Bố trí tham chiếu đến loại mảnh không có trong JSON đầu vào.',
+    errInvalidPolygonTitle: 'Đa giác không hợp lệ',
+    errInvalidPolygonDetail: (names) => `${names || 'Một mảnh'} có đường biên tự cắt hoặc bị suy biến.`,
     errDefaultTitle: 'Lỗi kiểm tra',
+    errDefaultDetail: 'Không thể kiểm tra một phần của bố trí.',
   },
   en: {
-    brandTitle: 'Hackathon 2026',
-    brandSubtitle: '2D Garment Cutting Layout',
+    brandTitle: 'IT HACKATHON 2026',
+    brandSubtitle: 'HCMIU',
+    pageTitle: 'IT Hackathon 2026 · 2D Fabric Layout',
+    logoAlt: 'iTyouth logo, International University',
+    inputTitle: 'JSON input',
+    outputTitle: 'JSON output',
+    outputHint: 'Updates automatically from the pieces on the fabric.',
+    sampleHint: 'Choose from {count} samples',
+    uploadJson: 'Open JSON file',
+    inputAria: 'Input JSON content',
+    inputJsonError: 'Invalid JSON.',
+    inputNeedsSheet: 'Enter positive fabric dimensions and a list of pieces.',
+    inputPieceIdMissing: 'Every piece needs an ID.',
+    inputInvalidRadius: (id) => `The radius for piece ${id} is invalid.`,
+    inputInvalidVertices: (id) => `Piece ${id} needs at least 3 vertices.`,
+    addSet: '＋ Add full set',
+    downloadBtn: 'Download',
+    submitBtn: 'Submit layout',
+    closeBtn: 'Close',
+    resultsEyebrow: 'CUTTING SUMMARY',
+    resultsTitle: 'Fabric layout results',
+    resultsSets: 'Sets',
+    resultsPieceCount: 'Piece count',
+    resultsWasteRatio: 'Fabric waste ratio',
+    resultsWasteArea: 'Waste area',
+    resultsFabricArea: 'Total fabric area',
+    resultsElapsed: 'Layout time',
+    resultsSecondsUnit: 'sec',
+    resultsStatus: 'Status',
+    resultsValid: 'VALID',
+    resultsInvalid: 'INVALID',
+    languageControlLabel: 'Choose language',
+    zoomGroupLabel: 'Fabric view controls',
+    centerSheet: 'Center fabric sheet',
+    zoomOut: 'Zoom out',
+    zoomIn: 'Zoom in',
+    zoomValue: 'Zoom level',
+    sheetSizeAria: 'Fabric sheet dimensions',
+    sheetLengthInputAria: 'Fabric length',
+    sheetWidthInputAria: 'Fabric width',
+    rotateHandleAria: 'Drag the handle to freely rotate the piece',
     presets: {
       shirt: {
         name: 'Shirt Set',
@@ -238,8 +365,8 @@ export const I18N: Record<Locale, CopyBundle> = {
     paletteTypesUnit: 'types',
     paletteHint: 'Drag onto sheet or click + Add.',
     addBtn: '+ Add',
-    canvasHint: 'Drag outside sheet to delete · Click piece and press R to rotate 90°',
-    rotateBtn: 'Rotate 90° (R)',
+    canvasHint: 'Drag background to pan · Drag pieces to move · ↻ rotate · Ctrl+Z undo · Ctrl+Y redo',
+    rotateBtn: 'Free rotate (R)',
     deleteBtn: 'Delete (Del)',
     sheetLengthLabel: 'Length L',
     sheetWidthLabel: 'Width W',
@@ -279,7 +406,7 @@ export const I18N: Record<Locale, CopyBundle> = {
       },
       {
         title: '2. Rotate Only, No Flip',
-        body: () => 'Only 0°, 90°, 180°, 270° rotations are allowed. Left/right pieces are distinct.',
+        body: () => 'Pieces may rotate freely but cannot be flipped. Left and right pieces are distinct.',
       },
       {
         title: '3. Cutting Kerf Gap',
@@ -302,12 +429,12 @@ export const I18N: Record<Locale, CopyBundle> = {
         body: 'Drag pieces on the sheet to arrange. Drag outside the sheet edge to delete.',
       },
       {
-        title: 'Adjust Garment Size',
-        body: 'Use S, M, L, XL in the top bar to scale garment piece dimensions.',
+        title: 'Undo & Redo',
+        body: 'Press Ctrl+Z to undo, Ctrl+Y or Ctrl+Shift+Z to redo.',
       },
       {
         title: 'Rotate & Animate',
-        body: 'Select a piece and press R to rotate 90°, Del to delete, or click Cut & Assemble.',
+        body: 'Drag the ↻ handle to rotate freely; press Del to delete the selected piece.',
       },
     ],
     errOutOfSheetTitle: 'Out of Sheet Bounds',
@@ -322,9 +449,14 @@ export const I18N: Record<Locale, CopyBundle> = {
     errInsufficientFabricTitle: 'Not enough fabric',
     errInsufficientFabricDetail: 'A piece overlaps an already cut area, so this set cannot be cut.',
     errBadRotTitle: 'Invalid Rotation',
-    errBadRotDetail: 'Only 0°, 90°, 180°, or 270° rotations are supported.',
+    errBadRotDetail: 'The rotation angle must be a finite number.',
     errNonIntTitle: 'Non-Integer Coordinates',
     errNonIntDetail: 'Piece coordinates must be integers (mm).',
+    errUnknownPieceTitle: 'Piece not found',
+    errUnknownPieceDetail: 'The layout refers to a piece that is missing from the input JSON.',
+    errInvalidPolygonTitle: 'Invalid polygon',
+    errInvalidPolygonDetail: (names) => `${names || 'A piece'} has a self-intersecting or degenerate outline.`,
     errDefaultTitle: 'Check Error',
+    errDefaultDetail: 'A part of the layout could not be checked.',
   },
 };
