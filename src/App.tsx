@@ -1,48 +1,78 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { check } from './checker.ts';
 import { FabricCanvas } from './components/FabricCanvas.tsx';
 import { type AnimationPhase } from './components/GarmentAssembly.tsx';
 import { HeaderBar } from './components/HeaderBar.tsx';
-import { PatternPalette } from './components/PatternPalette.tsx';
-import { RightTabsPanel } from './components/RightTabsPanel.tsx';
-import {
-  ANIMATION_CONFIG,
-  DEFAULT_GARMENT_SIZE,
-  KEYBOARD_SHORTCUTS,
-  type GarmentSizeId,
-} from './config/constants.ts';
+import { KEYBOARD_SHORTCUTS } from './config/constants.ts';
 import { I18N, type Locale } from './config/i18n.ts';
 import {
-  getScaledPreset,
+  GARMENT_PRESETS,
   presetToProblem,
-  type PresetId,
+  type GarmentPreset,
 } from './data/presets.ts';
-import { area, minDistSqAtLeast, transform, type Rotation } from './geometry.ts';
+import { INPUT_SAMPLES } from './data/samples.ts';
+import { area, minDistSqAtLeast, rotate, transform, type Rotation } from './geometry.ts';
 import {
-  countPlacedByPiece,
   createPlacedItem,
   findAvailablePlacement,
-  nextRotation,
+  formatFriendlyError,
+  polygonCentroid,
   type PlacedItem,
 } from './utils/layoutState.ts';
 
 export function App() {
-  const [presetId, setPresetId] = useState<PresetId>('shirt');
-  const [sizeId, setSizeId] = useState<GarmentSizeId>(DEFAULT_GARMENT_SIZE);
+  const [inputJson, setInputJson] = useState(SAMPLES[0].json);
+  const inputTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const outputPreRef = useRef<HTMLPreElement | null>(null);
+  const [sampleName, setSampleName] = useState(SAMPLES[0].name);
+  const [activeSourceId, setActiveSourceId] = useState(SAMPLES[0].name);
+  const [sourcePresets, setSourcePresets] = useState<Record<string, GarmentPreset>>(() => ({
+    [SAMPLES[0].name]: namespacePreset(parseJsonPreset(SAMPLES[0].json), SAMPLES[0].name),
+  }));
+  const [sourceInputs, setSourceInputs] = useState<Record<string, string>>(() => ({ [SAMPLES[0].name]: SAMPLES[0].json }));
+  const [inputError, setInputError] = useState<string | null>(null);
   const [locale, setLocale] = useState<Locale>('vi');
   const [items, setItems] = useState<PlacedItem[]>([]);
-  const [cutItems, setCutItems] = useState<PlacedItem[]>([]);
-  const [cutSetCount, setCutSetCount] = useState(0);
+  const [cutItems] = useState<PlacedItem[]>([]);
   const [spaceMessage, setSpaceMessage] = useState<string | null>(null);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [animationPhase, setAnimationPhase] = useState<AnimationPhase>('idle');
-  const [animationRunId, setAnimationRunId] = useState(0);
-  const [completedPresets, setCompletedPresets] = useState<Set<PresetId>>(
-    () => new Set(),
-  );
+  const [submittedStats, setSubmittedStats] = useState<null | { sets: number; pieces: number; wastePercent: number; wasteArea: number; fabricArea: number; elapsedSeconds: number; valid: boolean }>(null);
+  const [isResultsOpen, setIsResultsOpen] = useState(false);
 
+  const itemsRef = useRef(items);
+  const historyRef = useRef<{ past: PlacedItem[][]; future: PlacedItem[][] }>({ past: [], future: [] });
+  const moveHistoryRef = useRef({ active: false, recorded: false });
+  const rotateHistoryRef = useRef({ active: false, recorded: false });
+  useLayoutEffect(() => { itemsRef.current = items; }, [items]);
   const uidCounterRef = useRef(1);
+  const setIdCounterRef = useRef(1);
   const timersRef = useRef<number[]>([]);
+  const layoutStartedAtRef = useRef<number | null>(null);
+  const lastJsonTargetRef = useRef('');
+
+  const rememberItems = useCallback(() => {
+    const past = historyRef.current.past;
+    past.push([...itemsRef.current]);
+    if (past.length > 100) past.shift();
+    historyRef.current.future = [];
+  }, []);
+
+  const restoreItems = useCallback((direction: 'undo' | 'redo') => {
+    const history = historyRef.current;
+    const source = direction === 'undo' ? history.past : history.future;
+    const target = source.pop();
+    if (!target) return;
+    const destination = direction === 'undo' ? history.future : history.past;
+    destination.push([...itemsRef.current]);
+    itemsRef.current = target;
+    setItems(target);
+    layoutStartedAtRef.current = target.length ? layoutStartedAtRef.current ?? performance.now() : null;
+    setSelectedUid(current => current && target.some(item => item.uid === current) ? current : target.at(-1)?.uid ?? null);
+    setSpaceMessage(null);
+    setSubmittedStats(null);
+    setAnimationPhase('idle');
+  }, []);
 
   const clearTimers = useCallback(() => {
     for (const id of timersRef.current) {
@@ -53,10 +83,23 @@ export function App() {
 
   useEffect(() => clearTimers, [clearTimers]);
 
-  const preset = useMemo(
-    () => getScaledPreset(presetId, sizeId),
-    [presetId, sizeId],
-  );
+  useEffect(() => {
+    document.title = I18N[locale].pageTitle;
+    document.documentElement.lang = locale;
+  }, [locale]);
+
+  useEffect(() => {
+    if (!inputError) return;
+    try {
+      parseJsonPreset(inputJson, locale);
+      setInputError(null);
+    } catch (error) {
+      setInputError(error instanceof SyntaxError ? I18N[locale].inputJsonError : error instanceof Error ? error.message : I18N[locale].inputJsonError);
+    }
+  }, [inputError, inputJson, locale]);
+
+  const activePreset = sourcePresets[activeSourceId] ?? Object.values(sourcePresets)[0];
+  const preset = useMemo(() => mergePresets(Object.values(sourcePresets), activePreset), [sourcePresets, activePreset]);
   const problem = useMemo(() => presetToProblem(preset), [preset]);
   const layoutCheckResult = useMemo(
     () => check(problem, { placements: items }),
@@ -82,7 +125,7 @@ export function App() {
   }, [cutItems, items, preset]);
 
   const checkResult = useMemo(() => {
-    const errors = layoutCheckResult.errors.filter((error) => error.code !== 'INCOMPLETE_KIT');
+    const errors = layoutCheckResult.errors.filter(error => error.code !== 'INCOMPLETE_KIT');
     if (fabricOverlapIndices.size > 0) {
       errors.push({
         code: 'INSUFFICIENT_FABRIC',
@@ -90,10 +133,18 @@ export function App() {
         placements: [...fabricOverlapIndices],
       });
     }
-    const counts = countPlacedByPiece(items);
-    const completeSets = Math.min(...preset.pieces.map((piece) =>
-      Math.floor((counts.get(piece.id) ?? 0) / piece.count),
-    ));
+    let completeSets = 0;
+    for (const source of Object.values(sourcePresets)) {
+      const sourcePieceIds = new Set(source.pieces.map(piece => piece.id));
+      const sourcePlacements = items.map((item, index) => ({item,index})).filter(({item}) => sourcePieceIds.has(item.piece));
+      const kitIds = [...new Set(sourcePlacements.map(({item}) => item.kit))];
+      for (const kitId of kitIds) {
+        const kitItems = sourcePlacements.filter(({item}) => item.kit === kitId);
+        const isComplete = source.pieces.every(piece => kitItems.filter(({item}) => item.piece === piece.id).length === piece.count);
+        if (isComplete) completeSets++;
+        else errors.push({ code:'INCOMPLETE_KIT', message:`Bộ ${kitId} của ${source.name} chưa đủ mảnh.`, placements:kitItems.map(({index}) => index) });
+      }
+    }
     const sheetArea = preset.sheetL * preset.sheetW;
     const invalidIndices = new Set(errors.flatMap((error) => error.placements));
     const cutArea = cutItems.reduce((sum, item) => {
@@ -114,10 +165,7 @@ export function App() {
       util: sheetArea > 0 ? Math.min(1, usedArea / sheetArea) : 0,
       errors,
     };
-  }, [cutItems, fabricOverlapIndices, items, layoutCheckResult, locale, preset]);
-  const hasBlockingLayoutError = checkResult.errors.some(
-    (error) => error.code !== 'INSUFFICIENT_FABRIC',
-  );
+  }, [cutItems, fabricOverlapIndices, items, layoutCheckResult, locale, preset, sourcePresets]);
 
   const errorIndices = useMemo(() => {
     const set = new Set<number>();
@@ -129,32 +177,106 @@ export function App() {
     return set;
   }, [checkResult]);
 
-  const countsByPiece = useMemo(
-    () => countPlacedByPiece([...cutItems, ...items]),
-    [cutItems, items],
-  );
+  const outputJson = JSON.stringify({ placements: items.map(item => ({ set_id: item.kit, piece_id: preset.pieces.find(piece => piece.id === item.piece)?.label ?? item.piece, rotation: item.rot, x: Math.round(item.x), y: Math.round(item.y) })) }, null, 2);
 
-  const handleSelectPreset = useCallback(
-    (id: PresetId) => {
-      clearTimers();
-      setPresetId(id);
-      setItems([]);
-      setCutItems([]);
-      setCutSetCount(0);
-      setSpaceMessage(null);
-      setSelectedUid(null);
-      setAnimationPhase('idle');
-    },
-    [clearTimers],
-  );
+  const applyJson = (source: string, sourceId = activeSourceId) => {
+    setInputJson(source);
+    try {
+      const parsed = namespacePreset(parseJsonPreset(source, locale), sourceId);
+      setSourcePresets(current => ({ ...current, [sourceId]: parsed }));
+      setSourceInputs(current => ({ ...current, [sourceId]: source }));
+      setInputError(null);
+      setSelectedUid(null); setSpaceMessage(null); setSubmittedStats(null);
+    } catch (error) {
+      setInputError(error instanceof SyntaxError ? I18N[locale].inputJsonError : error instanceof Error ? error.message : I18N[locale].inputJsonError);
+    }
+  };
 
-  const handleSelectSize = useCallback((size: GarmentSizeId) => {
-    setSizeId(size);
-    setCutItems([]);
-    setCutSetCount(0);
-    setSpaceMessage(null);
-    setAnimationPhase('idle');
-  }, []);
+  useEffect(() => {
+    if (!selectedUid) { lastJsonTargetRef.current = ''; return; }
+    const selected = items.find(item => item.uid === selectedUid);
+    if (!selected) return;
+    const sourceId = Object.entries(sourcePresets).find(([, source]) => source.pieces.some(piece => piece.id === selected.piece))?.[0];
+    const piece = preset.pieces.find(candidate => candidate.id === selected.piece);
+    if (!sourceId || !piece) return;
+    const sourceJson = sourceInputs[sourceId];
+    if (sourceId !== activeSourceId && sourceJson) {
+      lastJsonTargetRef.current = '';
+      setActiveSourceId(sourceId);
+      setSampleName(sourceId);
+      setInputJson(sourceJson);
+      return;
+    }
+    const targetKey = `${sourceId}:${selectedUid}`;
+    if (lastJsonTargetRef.current === targetKey) return;
+    lastJsonTargetRef.current = targetKey;
+    const activeJson = inputJson;
+    if (!activeJson) return;
+    const marker = `"id": ${JSON.stringify(piece.label)}`;
+    const start = activeJson.indexOf(marker);
+    if (start < 0) return;
+    let objectStart = activeJson.lastIndexOf('{', start);
+    let depth = 0;
+    let objectEnd = objectStart;
+    for (; objectEnd < activeJson.length; objectEnd++) {
+      if (activeJson[objectEnd] === '{') depth++;
+      else if (activeJson[objectEnd] === '}' && --depth === 0) break;
+    }
+    const textarea = inputTextareaRef.current;
+    if (!textarea) return;
+    const lineHeight = Number.parseFloat(getComputedStyle(textarea).lineHeight) || 22;
+    textarea.scrollTop = activeJson.slice(0, objectStart).split('\n').length * lineHeight;
+    textarea.setSelectionRange(objectStart, Math.min(objectEnd + 1, activeJson.length));
+    textarea.focus({ preventScroll: true });
+    const matchingOrdinal = items.slice(0, items.findIndex(item => item.uid === selectedUid) + 1)
+      .filter(item => preset.pieces.find(candidate => candidate.id === item.piece)?.label === piece.label).length - 1;
+    const outputMarker = `"piece_id": ${JSON.stringify(piece.label)}`;
+    let outputStart = -1;
+    let searchFrom = 0;
+    for (let i = 0; i <= matchingOrdinal; i++) {
+      outputStart = outputJson.indexOf(outputMarker, searchFrom);
+      if (outputStart < 0) break;
+      searchFrom = outputStart + outputMarker.length;
+    }
+    const output = outputPreRef.current;
+    if (output && outputStart >= 0) {
+      const outputLineHeight = Number.parseFloat(getComputedStyle(output).lineHeight) || 22;
+      output.scrollTop = outputJson.slice(0, outputStart).split('\n').length * outputLineHeight;
+    }
+  }, [activeSourceId, inputJson, items, outputJson, preset.pieces, selectedUid, sourceInputs, sourcePresets]);
+
+  const resizeSheet = (dimension: 'L' | 'W', value: number) => {
+    if (!Number.isFinite(value) || value < 1) return;
+    setSubmittedStats(null);
+    try { const data = JSON.parse(inputJson); data[dimension] = value; const nextJson=formatInputJson(JSON.stringify(data)); setInputJson(nextJson); applyJson(nextJson); }
+    catch { setSourcePresets(current => ({ ...current, [activeSourceId]: { ...current[activeSourceId], sheetL: dimension === 'L' ? value : current[activeSourceId].sheetL, sheetW: dimension === 'W' ? value : current[activeSourceId].sheetW } })); }
+  };
+  const handleAddSet = () => {
+    let occupied = [...cutItems, ...items];
+    const additions: PlacedItem[] = [];
+    const activePieces = sourcePresets[activeSourceId]?.pieces ?? [];
+    const setId = setIdCounterRef.current++;
+    for (const piece of activePieces) for (let n=0;n<piece.count;n++) {
+      const uid=`piece-${uidCounterRef.current++}`;
+      const placed=findAvailablePlacement(preset,piece.id,occupied,uid) ?? createPlacedItem(preset,piece.id,occupied,uid);
+      if (placed) { const inSet = { ...placed, kit:setId }; additions.push(inSet); occupied=[...occupied,inSet]; }
+    }
+    if (additions.length) { rememberItems(); layoutStartedAtRef.current ??= performance.now(); setSubmittedStats(null); setItems(previous=>[...previous,...additions]); setSelectedUid(additions.at(-1)!.uid); }
+  };
+  const friendlyErrors = checkResult.errors.map(error => formatFriendlyError(error, preset, items, locale));
+  const submitLayout = () => {
+    const sheetArea = preset.sheetL * preset.sheetW;
+    setSubmittedStats({
+      sets: checkResult.n,
+      pieces: items.length,
+      wastePercent: sheetArea > 0 ? (checkResult.WA / sheetArea) * 100 : 0,
+      wasteArea: checkResult.WA,
+      fabricArea: sheetArea,
+      elapsedSeconds: layoutStartedAtRef.current === null ? 0 : Math.max(0, (performance.now() - layoutStartedAtRef.current) / 1000),
+      valid: checkResult.valid,
+    });
+    setIsResultsOpen(true);
+  };
 
   const handleAddPiece = useCallback(
     (pieceId: string, dropPoint?: { x: number; y: number }) => {
@@ -167,83 +289,90 @@ export function App() {
         ? createPlacedItem(preset, pieceId, occupied, uid, dropPoint, 1)
         : autoPlacement ?? createPlacedItem(preset, pieceId, occupied, uid);
       if (!created) return;
+      rememberItems();
+      layoutStartedAtRef.current ??= performance.now();
+      setSubmittedStats(null);
       setItems((prev) => [...prev, created]);
       setSpaceMessage(null);
       setSelectedUid(uid);
       setAnimationPhase('idle');
     },
-    [cutItems, items, preset],
+    [cutItems, items, preset, rememberItems],
   );
 
-  const handleMove = useCallback((uid: string, x: number, y: number) => {
+  const handleMove = useCallback((uid: string, x: number, y: number, phase?: 'start' | 'end') => {
+    if (phase === 'start') { moveHistoryRef.current = { active: true, recorded: false }; return; }
+    if (phase === 'end') { moveHistoryRef.current.active = false; return; }
+    const moving = itemsRef.current.find(item => item.uid === uid);
+    if (!moving || (moving.x === x && moving.y === y)) return;
+    if (!moveHistoryRef.current.active || !moveHistoryRef.current.recorded) {
+      rememberItems();
+      moveHistoryRef.current.recorded = true;
+    }
+    setSubmittedStats(null);
     setSpaceMessage(null);
     setItems((prev) => prev.map((item) => (item.uid === uid ? { ...item, x, y } : item)));
-  }, []);
+  }, [rememberItems]);
 
-  const handleRotate = useCallback((uid: string) => {
+  const handleRotate = useCallback((uid: string, angle = 15, phase?: 'start' | 'end') => {
+    if (phase === 'start') { rotateHistoryRef.current = { active: true, recorded: false }; return; }
+    if (phase === 'end') { rotateHistoryRef.current.active = false; return; }
+    if (!rotateHistoryRef.current.active || !rotateHistoryRef.current.recorded) {
+      rememberItems();
+      rotateHistoryRef.current.recorded = true;
+    }
+    setSubmittedStats(null);
     setSpaceMessage(null);
-    setItems((prev) => prev.map((item) =>
-      item.uid === uid ? { ...item, rot: nextRotation(item.rot as Rotation) } : item,
-    ));
-  }, []);
+    setItems((prev) => prev.map((item) => {
+      if (item.uid !== uid) return item;
+      const piece = preset.pieces.find(candidate => candidate.id === item.piece);
+      if (!piece) return item;
+      const currentCenter = polygonCentroid(transform(piece.polygon, item.rot as Rotation, item.x, item.y));
+      const nextRot = ((item.rot + angle) % 360 + 360) % 360;
+      const nextCenter = polygonCentroid(rotate(piece.polygon, nextRot));
+      return { ...item, rot: nextRot, x: Math.round(currentCenter[0] - nextCenter[0]), y: Math.round(currentCenter[1] - nextCenter[1]) };
+    }));
+  }, [preset, rememberItems]);
 
-  const handleDelete = useCallback((uid: string) => {
+  const handleDelete = useCallback((uid: string, fromMove = false) => {
+    if (!itemsRef.current.some(item => item.uid === uid)) return;
+    if (!fromMove) rememberItems();
+    setSubmittedStats(null);
     setItems((prev) => prev.filter((item) => item.uid !== uid));
     setSelectedUid((prev) => (prev === uid ? null : prev));
     setAnimationPhase('idle');
-  }, []);
+  }, [rememberItems]);
 
   const handleReset = useCallback(() => {
+    if (itemsRef.current.length) rememberItems();
     clearTimers();
     setItems([]);
     setSpaceMessage(null);
     setSelectedUid(null);
     setAnimationPhase('idle');
-  }, [clearTimers]);
-
-  const handleCutAndAssemble = useCallback(() => {
-    if (hasBlockingLayoutError || checkResult.n < 1) return;
-    if (fabricOverlapIndices.size > 0) {
-      setSpaceMessage(I18N[locale].errInsufficientFabricDetail);
-      return;
-    }
-    clearTimers();
-    setAnimationRunId((n) => n + 1);
-    setAnimationPhase('cutting');
-
-    const toAssemble = window.setTimeout(() => {
-      setAnimationPhase('assembling');
-    }, ANIMATION_CONFIG.CUT_DURATION_MS);
-
-    const totalAssembleMs =
-      ANIMATION_CONFIG.CUT_DURATION_MS +
-      ANIMATION_CONFIG.ASSEMBLE_DURATION_MS +
-      preset.pieces.length * ANIMATION_CONFIG.ASSEMBLE_STAGGER_MS;
-
-    const toDone = window.setTimeout(() => {
-      // Keep the cut outlines on this fabric while clearing the assembly preview.
-      setCompletedPresets((prev) => {
-        const next = new Set(prev);
-        next.add(presetId);
-        return next;
-      });
-      setCutItems((prev) => [...prev, ...items]);
-      setCutSetCount((count) => count + checkResult.n);
-      setItems([]);
-      setSelectedUid(null);
-      setAnimationPhase('idle');
-    }, totalAssembleMs);
-
-    timersRef.current.push(toAssemble, toDone);
-  }, [checkResult.n, clearTimers, fabricOverlapIndices, hasBlockingLayoutError, items, locale, preset.pieces.length, presetId]);
+    setSubmittedStats(null);
+    layoutStartedAtRef.current = null;
+  }, [clearTimers, rememberItems]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!selectedUid) return;
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT')) {
-        return;
+      if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const key = e.key.toLowerCase();
+        if (key === 'z') {
+          e.preventDefault();
+          restoreItems(e.shiftKey ? 'redo' : 'undo');
+          return;
+        }
+        if (key === 'y') {
+          e.preventDefault();
+          restoreItems('redo');
+          return;
+        }
       }
+      if (!selectedUid) return;
 
       if (e.key.toLowerCase() === KEYBOARD_SHORTCUTS.ROTATE) {
         e.preventDefault();
@@ -261,34 +390,32 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedUid, handleRotate, handleDelete]);
-
-  const isAnimating = animationPhase === 'cutting' || animationPhase === 'assembling';
+  }, [selectedUid, handleRotate, handleDelete, restoreItems]);
 
   return (
     <div className="app-shell">
       <HeaderBar
-        preset={preset}
-        completedPresets={completedPresets}
-        onSelectPreset={handleSelectPreset}
-        sizeId={sizeId}
-        onSelectSize={handleSelectSize}
         locale={locale}
         onSelectLocale={setLocale}
-        canCutAndAssemble={items.length > 0 && !hasBlockingLayoutError && checkResult.n > 0}
-        isAnimating={isAnimating}
         hasPlacements={items.length > 0}
-        onCutAndAssemble={handleCutAndAssemble}
         onReset={handleReset}
+        onSubmit={submitLayout}
+        submitDisabled={Boolean(inputError)}
+        violations={friendlyErrors}
       />
 
       <main className="workspace-grid">
-        <PatternPalette
-          preset={preset}
-          locale={locale}
-          countsByPiece={countsByPiece}
-          onAddPiece={(pieceId) => handleAddPiece(pieceId)}
-        />
+        <aside className="panel input-panel">
+          <div className="panel-header"><h2 className="panel-title">{I18N[locale].inputTitle}</h2><span className="panel-badge">{preset.pieces.length} {I18N[locale].paletteTypesUnit}</span></div>
+          <label className="panel-hint" htmlFor="sample-select">{I18N[locale].sampleHint.replace('{count}', String(SAMPLES.length))}</label>
+          <select id="sample-select" className="sample-select" value={sampleName} onChange={(e) => { const sample = SAMPLES.find(s => s.name === e.target.value)!; setSampleName(sample.name); setActiveSourceId(sample.name); applyJson(sample.json, sample.name); }}>
+            {SAMPLES.map(sample => <option key={sample.name}>{sample.name}</option>)}
+          </select>
+          <label className="file-input-label">{I18N[locale].uploadJson}<input type="file" accept="application/json,.json" aria-label={I18N[locale].uploadJson} onChange={async (e) => { const file=e.target.files?.[0]; if(file){setSampleName(file.name); setActiveSourceId(file.name); const raw=await file.text(); let normalized=raw; try { normalized=formatAliasedJson(raw); } catch {} applyJson(normalized, file.name);} }} /></label>
+          <textarea ref={inputTextareaRef} className="input-json-editor" aria-label={I18N[locale].inputAria} spellCheck={false} value={inputJson} onChange={(e) => applyJson(e.target.value)} />
+          {inputError && <p className="json-error" role="alert">{inputError}</p>}
+          <button className="btn btn-primary add-set-button" disabled={Boolean(inputError)} onClick={handleAddSet}>{I18N[locale].addSet}</button>
+        </aside>
 
         <FabricCanvas
           preset={preset}
@@ -304,19 +431,122 @@ export function App() {
           onRotate={handleRotate}
           onDelete={handleDelete}
           onDropNewPiece={(pieceId, pt) => handleAddPiece(pieceId, pt)}
+          onResizeSheet={resizeSheet}
         />
 
-        <RightTabsPanel
-          preset={preset}
-          locale={locale}
-          items={items}
-          result={checkResult}
-          cutSetCount={cutSetCount}
-          errorIndices={errorIndices}
-          animationPhase={animationPhase}
-          animationRunId={animationRunId}
-        />
+        <div className="layout-summary panel">
+          <div className="panel-header"><h2 className="panel-title">{I18N[locale].outputTitle}</h2><button className="btn btn-ghost" onClick={() => downloadJson(outputJson)}>{I18N[locale].downloadBtn}</button></div>
+          <p className="panel-hint">{I18N[locale].outputHint}</p><pre ref={outputPreRef} className="live-json">{outputJson}</pre>
+        </div>
       </main>
+      {submittedStats && isResultsOpen && <div className="results-backdrop" onClick={() => setIsResultsOpen(false)}>
+        <section className="results-dialog" role="dialog" aria-modal="true" aria-labelledby="results-title" onClick={event => event.stopPropagation()}>
+          <button type="button" className="results-close" aria-label={I18N[locale].closeBtn} onClick={() => setIsResultsOpen(false)}>×</button>
+          <p className="results-eyebrow">{I18N[locale].resultsEyebrow}</p>
+          <h2 id="results-title">{I18N[locale].resultsTitle}</h2>
+          <div className="results-grid">
+            <div><span>{I18N[locale].resultsSets}</span><strong>{submittedStats.sets}</strong></div>
+            <div><span>{I18N[locale].resultsPieceCount}</span><strong>{submittedStats.pieces}</strong></div>
+            <div><span>{I18N[locale].resultsWasteRatio}</span><strong>{submittedStats.wastePercent.toFixed(1)}%</strong></div>
+            <div><span>{I18N[locale].resultsWasteArea}</span><strong>{submittedStats.wasteArea.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US')} mm²</strong></div>
+            <div><span>{I18N[locale].resultsFabricArea}</span><strong>{submittedStats.fabricArea.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US')} mm²</strong></div>
+            <div><span>{I18N[locale].resultsElapsed}</span><strong>{submittedStats.elapsedSeconds.toFixed(1)} {I18N[locale].resultsSecondsUnit}</strong></div>
+            <div className={`results-status ${submittedStats.valid ? 'is-valid' : 'is-invalid'}`}><span>{I18N[locale].resultsStatus}</span><strong>{submittedStats.valid ? I18N[locale].resultsValid : I18N[locale].resultsInvalid}</strong></div>
+          </div>
+          <button type="button" className="btn btn-primary results-done" onClick={() => setIsResultsOpen(false)}>{I18N[locale].closeBtn}</button>
+        </section>
+      </div>}
     </div>
   );
 }
+
+function namespacePreset(preset: GarmentPreset, sourceId: string): GarmentPreset {
+  return {
+    ...preset,
+    pieces: preset.pieces.map((piece, index) => ({
+      ...piece,
+      id: `${sourceId}::${piece.id}`,
+      label: piece.label,
+      shortLabel: piece.shortLabel,
+      displayCode: alphabeticCode(index),
+    })),
+  };
+}
+
+function alphabeticCode(index: number): string {
+  let value = index + 1;
+  let code = '';
+  while (value > 0) {
+    value--;
+    code = String.fromCharCode(65 + (value % 26)) + code;
+    value = Math.floor(value / 26);
+  }
+  return code;
+}
+
+function mergePresets(sources: GarmentPreset[], active: GarmentPreset): GarmentPreset {
+  return {
+    ...active,
+    id: 'shirt',
+    name: 'Các bộ JSON đã nạp',
+    subtitle: `${sources.length} bộ mẫu trên cùng tấm vải`,
+    pieces: sources.flatMap(source => source.pieces),
+  };
+}
+
+function parseJsonPreset(source: string, locale: Locale = 'vi'): GarmentPreset {
+  const copy = I18N[locale];
+  const data = JSON.parse(source) as { L?: number; W?: number; pieces?: Array<{id?: string; quantity?: number; count?: number; shape?: string; vertices?: [number,number][]; radius?: number}> };
+  const sheetL = data.L ?? 6000;
+  const sheetW = data.W ?? 1500;
+  if (!Number.isFinite(sheetL) || !Number.isFinite(sheetW) || sheetL <= 0 || sheetW <= 0 || !Array.isArray(data.pieces) || !data.pieces.length) throw new Error(copy.inputNeedsSheet);
+  const palette = GARMENT_PRESETS.shirt.pieces;
+  const pieces = data.pieces.map((piece, index) => {
+    if (!piece.id) throw new Error(copy.inputPieceIdMissing);
+    let polygon: [number,number][];
+    if (piece.shape === 'circle') {
+      if (!Number.isFinite(piece.radius) || piece.radius! <= 0) throw new Error(copy.inputInvalidRadius(piece.id));
+      polygon = Array.from({length:48},(_,i)=>[Math.round(piece.radius!+piece.radius!*Math.cos(i*Math.PI/24)),Math.round(piece.radius!+piece.radius!*Math.sin(i*Math.PI/24))] as [number,number]);
+    } else {
+      if (!Array.isArray(piece.vertices) || piece.vertices.length < 3) throw new Error(copy.inputInvalidVertices(piece.id));
+      polygon = piece.vertices.filter((point, index, vertices) => index === 0 || point[0] !== vertices[index - 1][0] || point[1] !== vertices[index - 1][1]);
+      if (polygon.length > 1 && polygon[0][0] === polygon[polygon.length - 1][0] && polygon[0][1] === polygon[polygon.length - 1][1]) polygon.pop();
+    }
+    return { ...palette[index % palette.length], id: piece.id, label: piece.id, shortLabel: piece.id, count: piece.quantity ?? piece.count ?? 1, polygon };
+  });
+  return { ...GARMENT_PRESETS.shirt, id:'shirt', name:copy.inputTitle, subtitle:`${pieces.length} ${copy.paletteTypesUnit}`, sheetL, sheetW, pieces };
+}
+
+function downloadJson(source: string) {
+  const url = URL.createObjectURL(new Blob([source], {type:'application/json'}));
+  const anchor = document.createElement('a'); anchor.href=url; anchor.download='placements.json'; anchor.click(); URL.revokeObjectURL(url);
+}
+
+function formatInputJson(source: string): string {
+  let formatted = JSON.stringify(JSON.parse(source), null, 2);
+  let searchFrom = 0;
+  while (true) {
+    const keyAt = formatted.indexOf('"vertices": [', searchFrom);
+    if (keyAt < 0) break;
+    const openAt = formatted.indexOf('[', keyAt);
+    let depth = 0;
+    let closeAt = openAt;
+    for (; closeAt < formatted.length; closeAt++) {
+      if (formatted[closeAt] === '[') depth++;
+      else if (formatted[closeAt] === ']' && --depth === 0) break;
+    }
+    const compact = JSON.stringify(JSON.parse(formatted.slice(openAt, closeAt + 1)));
+    formatted = `${formatted.slice(0, openAt)}${compact}${formatted.slice(closeAt + 1)}`;
+    searchFrom = openAt + compact.length;
+  }
+  return formatted;
+}
+
+function formatAliasedJson(source: string): string {
+  const data = JSON.parse(source) as { pieces?: Array<Record<string, unknown> & { id?: string }> };
+  if (!Array.isArray(data.pieces)) throw new Error('JSON must contain pieces.');
+  data.pieces = data.pieces.map((piece, index) => ({ ...piece, id: alphabeticCode(index) }));
+  return formatInputJson(JSON.stringify(data));
+}
+
+const SAMPLES = INPUT_SAMPLES.map(sample => ({ name: sample.name, json: formatAliasedJson(JSON.stringify(sample.data)) }));

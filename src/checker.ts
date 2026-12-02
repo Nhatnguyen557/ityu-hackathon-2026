@@ -61,7 +61,7 @@ export interface CheckResult {
 }
 
 function isValidRotation(rot: number): rot is Rotation {
-  return rot === 0 || rot === 90 || rot === 180 || rot === 270;
+  return Number.isFinite(rot);
 }
 
 interface PlacedGeometry {
@@ -173,7 +173,7 @@ export function check(problem: Problem, solution: Solution): CheckResult {
     if (!rotValid) {
       errors.push({
         code: 'BAD_ROTATION',
-        message: `Placement #${i} (${pl.piece}, bộ ${pl.kit}) có góc xoay không hợp lệ: ${pl.rot}° (chỉ nhận 0/90/180/270).`,
+        message: `Placement #${i} (${pl.piece}, bộ ${pl.kit}) có góc xoay không hợp lệ: ${pl.rot}°.`,
         placements: [i],
       });
     }
