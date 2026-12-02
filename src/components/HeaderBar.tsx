@@ -60,6 +60,12 @@ export function HeaderBar({
           {(['vi', 'en'] as const).map((lang) => <button key={lang} type="button" className={`segmented-btn size-btn ${locale === lang ? 'is-active' : ''}`} onClick={() => onSelectLocale(lang)}>{lang.toUpperCase()}</button>)}
         </div>
       </div>
+      <section className="mobile-violations-frame" aria-label={copy.errorsTitle}>
+        <div className="violations-heading"><h3>{copy.errorsTitle}</h3><span>{violations.length}</span></div>
+        {violations.length === 0
+          ? <p className="violations-ok">{hasPlacements ? copy.errorsEmptyValid : copy.errorsEmptyNone}</p>
+          : <ul>{violations.slice(0, 8).map((error, index) => <li key={`mobile-${error.title}-${index}`}><strong>{error.title}</strong><span>{error.detail}</span></li>)}</ul>}
+      </section>
     </header>
   );
 }
