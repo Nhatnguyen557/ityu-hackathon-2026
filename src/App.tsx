@@ -227,7 +227,12 @@ export function App() {
     const lineHeight = Number.parseFloat(getComputedStyle(textarea).lineHeight) || 22;
     textarea.scrollTop = activeJson.slice(0, objectStart).split('\n').length * lineHeight;
     textarea.setSelectionRange(objectStart, Math.min(objectEnd + 1, activeJson.length));
-    textarea.focus({ preventScroll: true });
+    const isTouchDevice = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+    if (isTouchDevice) {
+      if (document.activeElement === textarea) textarea.blur();
+    } else {
+      textarea.focus({ preventScroll: true });
+    }
     const matchingOrdinal = items.slice(0, items.findIndex(item => item.uid === selectedUid) + 1)
       .filter(item => preset.pieces.find(candidate => candidate.id === item.piece)?.label === piece.label).length - 1;
     const outputMarker = `"piece_id": ${JSON.stringify(piece.label)}`;
