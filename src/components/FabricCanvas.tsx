@@ -52,6 +52,16 @@ interface RotateDragState {
   lastAngle: number;
 }
 
+interface TouchPoint {
+  x: number;
+  y: number;
+}
+
+interface PinchState {
+  distance: number;
+  zoom: number;
+}
+
 export function FabricCanvas({
   preset,
   locale,
@@ -76,6 +86,8 @@ export function FabricCanvas({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [panDrag, setPanDrag] = useState<PanDragState | null>(null);
   const [rotateDrag, setRotateDrag] = useState<RotateDragState | null>(null);
+  const touchPoints = useRef(new Map<number, TouchPoint>());
+  const pinchStart = useRef<PinchState | null>(null);
 
   const pad = SHEET_CONFIG.CANVAS_PADDING_MM;
   const vbW = preset.sheetL + pad * 2;
@@ -98,6 +110,25 @@ export function FabricCanvas({
   };
 
   const pieceMap = new Map(preset.pieces.map((p) => [p.id, p]));
+
+  const handleCanvasPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    if (event.pointerType === 'touch') {
+      touchPoints.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (touchPoints.current.size >= 2) {
+        const [first, second] = Array.from(touchPoints.current.values());
+        pinchStart.current = {
+          distance: Math.hypot(second.x - first.x, second.y - first.y),
+          zoom,
+        };
+        setPanDrag(null);
+        return;
+      }
+    }
+    onSelect(null);
+    setPanDrag({ pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, panX: pan.x, panY: pan.y });
+  };
   const pieceInstanceNumbers = new Map<string, number>();
   const countsBySetAndPiece = new Map<string, number>();
   for (const item of items) {
@@ -137,6 +168,18 @@ export function FabricCanvas({
   };
 
   const handlePointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === 'touch' && touchPoints.current.has(e.pointerId)) {
+      touchPoints.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinchStart.current && touchPoints.current.size >= 2) {
+        const [first, second] = Array.from(touchPoints.current.values());
+        const distance = Math.hypot(second.x - first.x, second.y - first.y);
+        const start = pinchStart.current;
+        if (start.distance > 0) {
+          setZoom(Math.max(.5, Math.min(4, start.zoom * distance / start.distance)));
+        }
+        return;
+      }
+    }
     if (panDrag) {
       const svg = svgRef.current;
       if (!svg) return;
@@ -160,7 +203,7 @@ export function FabricCanvas({
       let delta = angle - rotateDrag.lastAngle;
       if (delta > 180) delta -= 360;
       if (delta < -180) delta += 360;
-      if (Math.abs(delta) > 0.05) onRotate(rotateDrag.uid, delta);
+      if (Math.abs(delta) > 0.05) onRotate(rotateDrag.uid, -delta);
       setRotateDrag(current => current ? { ...current, lastAngle: angle } : null);
       return;
     }
@@ -175,7 +218,21 @@ export function FabricCanvas({
     onMove(drag.uid, nextX, nextY);
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (event.pointerType === 'touch' && touchPoints.current.has(event.pointerId)) {
+      touchPoints.current.delete(event.pointerId);
+      if (pinchStart.current) {
+        pinchStart.current = null;
+        const remaining = Array.from(touchPoints.current.entries())[0];
+        if (remaining) {
+          const [pointerId, point] = remaining;
+          setPanDrag({ pointerId, clientX: point.x, clientY: point.y, panX: pan.x, panY: pan.y });
+        } else {
+          setPanDrag(null);
+        }
+        return;
+      }
+    }
     if (panDrag) {
       setPanDrag(null);
       return;
@@ -260,12 +317,7 @@ export function FabricCanvas({
           viewBox={`${viewX} ${viewY} ${viewW} ${viewH}`}
           className={`fabric-svg ${panDrag ? 'is-panning' : ''}`}
           preserveAspectRatio="xMidYMid meet"
-          onPointerDown={(event) => {
-            if (event.button !== 0) return;
-            onSelect(null);
-            setPanDrag({ pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, panX: pan.x, panY: pan.y });
-            event.currentTarget.setPointerCapture(event.pointerId);
-          }}
+          onPointerDown={handleCanvasPointerDown}
           onPointerMove={(event) => {
             if (panDrag && event.pointerId !== panDrag.pointerId) return;
             handlePointerMove(event);
