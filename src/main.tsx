@@ -4,6 +4,7 @@ import { App } from './App.tsx';
 import { applyMotionCssVars } from './config/constants.ts';
 import { applyThemeCssVars } from './config/palette.ts';
 import './styles/app.css';
+import './styles/sample-selector.css';
 
 applyThemeCssVars();
 applyMotionCssVars();

@@ -1,0 +1,33 @@
+.sample-select {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 2px solid var(--accent-primary);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: .86rem;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+  box-shadow: 0 2px 7px var(--shadow-soft);
+  transition: border-color var(--dur-fast) var(--ease-smooth), box-shadow var(--dur-fast) var(--ease-smooth), background var(--dur-fast) var(--ease-smooth);
+}
+
+.sample-select option {
+  color: var(--text-primary);
+  background: #fff;
+}
+
+.sample-select:hover {
+  border-color: var(--accent-highlight);
+  background: var(--bg-badge);
+}
+
+.sample-select:focus-visible {
+  outline: 3px solid var(--bg-badge);
+  outline-offset: 2px;
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 5px var(--shadow-glow);
+}
