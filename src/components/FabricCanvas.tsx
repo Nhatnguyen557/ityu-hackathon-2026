@@ -78,8 +78,6 @@ export function FabricCanvas({
   const [rotateDrag, setRotateDrag] = useState<RotateDragState | null>(null);
 
   const pad = SHEET_CONFIG.CANVAS_PADDING_MM;
-  const vbX = -pad;
-  const vbY = -pad;
   const vbW = preset.sheetL + pad * 2;
   const vbH = preset.sheetW + pad * 2;
   const viewW = vbW / zoom;
