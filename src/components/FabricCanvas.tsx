@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { Fragment, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { SHEET_CONFIG, UI_CONFIG } from '../config/constants.ts';
 import { I18N, type Locale } from '../config/i18n.ts';
 import type { GarmentPreset } from '../data/presets.ts';
@@ -21,10 +21,11 @@ interface FabricCanvasProps {
   errorIndices: ReadonlySet<number>;
   isCutting: boolean;
   onSelect: (uid: string | null) => void;
-  onMove: (uid: string, x: number, y: number) => void;
-  onRotate: (uid: string) => void;
-  onDelete: (uid: string) => void;
+  onMove: (uid: string, x: number, y: number, phase?: 'start' | 'end') => void;
+  onRotate: (uid: string, angle?: number, phase?: 'start' | 'end') => void;
+  onDelete: (uid: string, fromMove?: boolean) => void;
   onDropNewPiece: (pieceId: string, point: { x: number; y: number }) => void;
+  onResizeSheet: (dimension: 'L' | 'W', value: number) => void;
 }
 
 interface DragState {
@@ -34,6 +35,21 @@ interface DragState {
   origX: number;
   origY: number;
   outsideSheet: boolean;
+}
+
+interface PanDragState {
+  pointerId: number;
+  clientX: number;
+  clientY: number;
+  panX: number;
+  panY: number;
+}
+
+interface RotateDragState {
+  uid: string;
+  centerX: number;
+  centerY: number;
+  lastAngle: number;
 }
 
 export function FabricCanvas({
@@ -50,17 +66,26 @@ export function FabricCanvas({
   onRotate,
   onDelete,
   onDropNewPiece,
+  onResizeSheet,
 }: FabricCanvasProps) {
   const copy = I18N[locale];
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [panDrag, setPanDrag] = useState<PanDragState | null>(null);
+  const [rotateDrag, setRotateDrag] = useState<RotateDragState | null>(null);
 
   const pad = SHEET_CONFIG.CANVAS_PADDING_MM;
   const vbX = -pad;
   const vbY = -pad;
   const vbW = preset.sheetL + pad * 2;
   const vbH = preset.sheetW + pad * 2;
+  const viewW = vbW / zoom;
+  const viewH = vbH / zoom;
+  const viewX = preset.sheetL / 2 - viewW / 2 + pan.x;
+  const viewY = preset.sheetW / 2 - viewH / 2 + pan.y;
 
   const clientToSvg = (clientX: number, clientY: number): { x: number; y: number } => {
     const svg = svgRef.current;
@@ -75,6 +100,14 @@ export function FabricCanvas({
   };
 
   const pieceMap = new Map(preset.pieces.map((p) => [p.id, p]));
+  const pieceInstanceNumbers = new Map<string, number>();
+  const countsBySetAndPiece = new Map<string, number>();
+  for (const item of items) {
+    const key = JSON.stringify([item.kit, item.piece]);
+    const ordinal = (countsBySetAndPiece.get(key) ?? 0) + 1;
+    countsBySetAndPiece.set(key, ordinal);
+    pieceInstanceNumbers.set(item.uid, ordinal);
+  }
 
   const isPieceCenterOutsideSheet = (item: PlacedItem, x: number, y: number): boolean => {
     const def = pieceMap.get(item.piece);
@@ -92,6 +125,7 @@ export function FabricCanvas({
   ) => {
     e.stopPropagation();
     onSelect(item.uid);
+    onMove(item.uid, item.x, item.y, 'start');
     const pt = clientToSvg(e.clientX, e.clientY);
     e.currentTarget.setPointerCapture(e.pointerId);
     setDrag({
@@ -105,6 +139,33 @@ export function FabricCanvas({
   };
 
   const handlePointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (panDrag) {
+      const svg = svgRef.current;
+      if (!svg) return;
+      // The SVG uses preserveAspectRatio="xMidYMid meet", so its viewBox may
+      // be letterboxed inside the canvas. Use the actual shared SVG scale
+      // instead of width/height independently or panning becomes inaccurate.
+      const bounds = svg.getBoundingClientRect();
+      const mmPerPixel = Math.max(viewW / bounds.width, viewH / bounds.height);
+      if (!Number.isFinite(mmPerPixel) || mmPerPixel <= 0) return;
+      const nextX = panDrag.panX - (e.clientX - panDrag.clientX) * mmPerPixel;
+      const nextY = panDrag.panY - (e.clientY - panDrag.clientY) * mmPerPixel;
+      setPan({
+        x: Math.max(-preset.sheetL / 2, Math.min(preset.sheetL / 2, nextX)),
+        y: Math.max(-preset.sheetW / 2, Math.min(preset.sheetW / 2, nextY)),
+      });
+      return;
+    }
+    if (rotateDrag) {
+      const point = clientToSvg(e.clientX, e.clientY);
+      const angle = Math.atan2(rotateDrag.centerY - point.y, point.x - rotateDrag.centerX) * 180 / Math.PI;
+      let delta = angle - rotateDrag.lastAngle;
+      if (delta > 180) delta -= 360;
+      if (delta < -180) delta += 360;
+      if (Math.abs(delta) > 0.05) onRotate(rotateDrag.uid, delta);
+      setRotateDrag(current => current ? { ...current, lastAngle: angle } : null);
+      return;
+    }
     if (!drag) return;
     const item = items.find((i) => i.uid === drag.uid);
     if (!item) return;
@@ -117,9 +178,19 @@ export function FabricCanvas({
   };
 
   const handlePointerUp = () => {
+    if (panDrag) {
+      setPanDrag(null);
+      return;
+    }
+    if (rotateDrag) {
+      onRotate(rotateDrag.uid, 0, 'end');
+      setRotateDrag(null);
+      return;
+    }
     if (!drag) return;
+    onMove(drag.uid, drag.origX, drag.origY, 'end');
     if (drag.outsideSheet) {
-      onDelete(drag.uid);
+      onDelete(drag.uid, true);
     }
     setDrag(null);
   };
@@ -152,18 +223,28 @@ export function FabricCanvas({
     <section className="panel canvas-panel">
       <div className="canvas-toolbar">
         <div className="canvas-hint">{copy.canvasHint}</div>
+        <div className="canvas-view-controls">
+          <div className="canvas-zoom-controls" aria-label={copy.zoomGroupLabel}>
+            <button type="button" aria-label={copy.centerSheet} title={copy.centerSheet} onClick={() => setPan({ x: 0, y: 0 })}>⌖</button>
+            <button type="button" aria-label={copy.zoomOut} onClick={() => setZoom(value => Math.max(.5, Math.round((value - .25) * 100) / 100))}>−</button>
+            <input aria-label={copy.zoomValue} type="range" min="0.5" max="4" step="0.1" value={zoom} onChange={e => setZoom(Number(e.target.value))} />
+            <button type="button" aria-label={copy.zoomIn} onClick={() => setZoom(value => Math.min(4, Math.round((value + .25) * 100) / 100))}>＋</button>
+            <span>{Math.round(zoom * 100)}%</span>
+          </div>
+          <div className="canvas-size-controls" aria-label={copy.sheetSizeAria}>
+            <label>L <input aria-label={copy.sheetLengthInputAria} type="number" min="1" value={preset.sheetL} onChange={(e) => onResizeSheet('L', Number(e.target.value))} /></label>
+            <span>×</span>
+            <label>W <input aria-label={copy.sheetWidthInputAria} type="number" min="1" value={preset.sheetW} onChange={(e) => onResizeSheet('W', Number(e.target.value))} /></label>
+            <span>mm</span>
+          </div>
+        </div>
         {selectedItem && (
           <div className="quick-actions">
             <span className="quick-label">
-              {copy.pieceLabels[selectedItem.piece] ?? selectedItem.piece} · {selectedItem.rot}°
+              {pieceMap.get(selectedItem.piece)?.displayCode
+                ? `${pieceMap.get(selectedItem.piece)!.displayCode}${pieceInstanceNumbers.get(selectedItem.uid)}`
+                : copy.pieceLabels[selectedItem.piece] ?? selectedItem.piece} · {selectedItem.rot}°
             </span>
-            <button
-              type="button"
-              className="btn-quick"
-              onClick={() => onRotate(selectedItem.uid)}
-            >
-              {copy.rotateBtn}
-            </button>
             <button
               type="button"
               className="btn-quick btn-quick-danger"
@@ -178,53 +259,33 @@ export function FabricCanvas({
       <div className={`canvas-stage ${isDragOver ? 'is-drag-over' : ''}`}>
         <svg
           ref={svgRef}
-          className="fabric-svg"
-          viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`}
-          onPointerDown={() => onSelect(null)}
-          onPointerMove={handlePointerMove}
+          viewBox={`${viewX} ${viewY} ${viewW} ${viewH}`}
+          className={`fabric-svg ${panDrag ? 'is-panning' : ''}`}
+          preserveAspectRatio="xMidYMid meet"
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            onSelect(null);
+            setPanDrag({ pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, panX: pan.x, panY: pan.y });
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            if (panDrag && event.pointerId !== panDrag.pointerId) return;
+            handlePointerMove(event);
+          }}
           onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
+          onWheel={(event) => { setZoom(value => Math.max(.5, Math.min(4, Math.round((value * (event.deltaY < 0 ? 1.1 : .9)) * 100) / 100))); }}
         >
-          <defs>
-            <pattern id="fabricWeave" width="12" height="12" patternUnits="userSpaceOnUse">
-              <rect width="12" height="12" fill="#111215" />
-              <path d="M-6 6 L6 -6 M0 12 L12 0 M6 18 L18 6" className="fabric-thread-dark" />
-              <path d="M-6 0 L6 12 M0 -6 L12 6 M6 -6 L18 6" className="fabric-thread-light" />
-              <path d="M-6 6 L6 -6 M0 12 L12 0 M6 18 L18 6" className="fabric-thread-ridge" />
-            </pattern>
-            <linearGradient id="fabricSheen" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#fff" stopOpacity="0.10" />
-              <stop offset="42%" stopColor="#fff" stopOpacity="0.01" />
-              <stop offset="100%" stopColor="#000" stopOpacity="0.30" />
-            </linearGradient>
-          </defs>
-
           <rect
             x={0}
             y={0}
             width={preset.sheetL}
             height={preset.sheetW}
-            fill="url(#fabricWeave)"
+            fill="#000"
             pointerEvents="none"
-          />
-          <rect
-            x={0}
-            y={0}
-            width={preset.sheetL}
-            height={preset.sheetW}
-            fill="url(#fabricSheen)"
-            className="fabric-sheen-layer"
-            pointerEvents="none"
-          />
-          <line x1={0} y1={8} x2={preset.sheetL} y2={8} className="fabric-selvage" />
-          <line
-            x1={0}
-            y1={preset.sheetW - 8}
-            x2={preset.sheetL}
-            y2={preset.sheetW - 8}
-            className="fabric-selvage"
           />
 
           <rect
@@ -261,7 +322,7 @@ export function FabricCanvas({
             );
           })}
 
-          {items.map((item, idx) => {
+            {items.map((item, idx) => {
             const def = pieceMap.get(item.piece);
             if (!def) return null;
             const worldPoly = transform(def.polygon, item.rot as Rotation, item.x, item.y);
@@ -271,14 +332,22 @@ export function FabricCanvas({
             const hasError = errorIndices.has(idx);
             const isDraggingThis = drag?.uid === item.uid;
             const isPendingDelete = isDraggingThis && drag.outsideSheet;
-            const pieceLabel = copy.pieceLabels[def.id] ?? def.label;
+            const pieceLabel = def.displayCode
+              ? `${def.displayCode}${pieceInstanceNumbers.get(item.uid)}`
+              : copy.pieceLabels[def.id] ?? def.label;
             const lines = splitLabelLines(pieceLabel);
             const lineStep = 18;
             const firstDy = lines.length > 1 ? -lineStep * 0.45 : 0;
 
+            const bounds = boundingBox(worldPoly);
+            const [rotateCenterX, rotateCenterY] = polygonCentroid(worldPoly);
+            const rotateHandleRadius = Math.max(20, viewW / 80);
+            const rotateHandleX = (bounds.minX + bounds.maxX) / 2;
+            const rotateHandleY = bounds.maxY + rotateHandleRadius * 1.8;
+
             return (
+              <Fragment key={item.uid}>
               <g
-                key={item.uid}
                 className={`placed-piece ${isSelected ? 'is-selected' : ''} ${
                   hasError ? 'is-error' : ''
                 } ${isDraggingThis ? 'is-dragging' : ''} ${
@@ -323,6 +392,24 @@ export function FabricCanvas({
                   ))}
                 </text>
               </g>
+              {isSelected && <g
+                key={`rotate-${item.uid}`}
+                className="piece-rotate-handle"
+                role="button"
+                aria-label={copy.rotateHandleAria}
+                onPointerDown={(event) => {
+                  event.stopPropagation();
+                  const point = clientToSvg(event.clientX, event.clientY);
+                  const startAngle = Math.atan2(rotateCenterY - point.y, point.x - rotateCenterX) * 180 / Math.PI;
+                  onRotate(item.uid, 0, 'start');
+                  setRotateDrag({ uid: item.uid, centerX: rotateCenterX, centerY: rotateCenterY, lastAngle: startAngle });
+                  svgRef.current?.setPointerCapture(event.pointerId);
+                }}
+              >
+                <circle cx={rotateHandleX} cy={rotateHandleY} r={rotateHandleRadius} />
+                <text x={rotateHandleX} y={rotateHandleY + 1} textAnchor="middle" dominantBaseline="central" fontSize={rotateHandleRadius * 1.35}>↻</text>
+              </g>}
+              </Fragment>
             );
           })}
         </svg>
