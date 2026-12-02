@@ -19,6 +19,7 @@ export interface AssemblySlot {
 export interface PresetPiece extends PieceDef {
   label: string;
   shortLabel: string;
+  displayCode?: string;
   color: string;
   assemblySlot: AssemblySlot;
 }

@@ -8,7 +8,7 @@
 
 export type Point = [number, number];
 export type Polygon = Point[];
-export type Rotation = 0 | 90 | 180 | 270;
+export type Rotation = number;
 
 export interface BBox {
   minX: number;
@@ -79,16 +79,10 @@ export function area(poly: Polygon): number {
  * Uses exact integer arithmetic (no trigonometry).
  */
 export function rotate(poly: Polygon, rot: Rotation): Polygon {
-  switch (rot) {
-    case 0:
-      return poly.map(([x, y]) => [nz(x), nz(y)]);
-    case 90:
-      return poly.map(([x, y]) => [nz(-y), nz(x)]);
-    case 180:
-      return poly.map(([x, y]) => [nz(-x), nz(-y)]);
-    case 270:
-      return poly.map(([x, y]) => [nz(y), nz(-x)]);
-  }
+  const radians = (rot * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  return poly.map(([x, y]) => [nz(x * cos - y * sin), nz(x * sin + y * cos)]);
 }
 
 /**
@@ -374,6 +368,9 @@ function pointToSegmentDistSqExact(
  * is at least `g`, using exact BigInt rational comparisons (zero float error).
  */
 export function minDistSqAtLeast(a: Polygon, b: Polygon, g: number): boolean {
+  if (!allIntegers(a) || !allIntegers(b)) {
+    return minDistFloatAtLeast(a, b, g);
+  }
   if (g < 0) return true;
   if (g === 0) return !polygonsOverlap(a, b);
   if (polygonsOverlap(a, b)) return false;
@@ -406,6 +403,55 @@ export function minDistSqAtLeast(a: Polygon, b: Polygon, g: number): boolean {
   }
 
   return true;
+}
+
+function pointInPolygonFloat(point: Point, polygon: Polygon): boolean {
+  if (polygon.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const a = polygon[j];
+    const b = polygon[i];
+    const closest = closestPointOnSegmentFloat(point, a, b);
+    if (Math.hypot(point[0] - closest[0], point[1] - closest[1]) < 1e-8) return true;
+    const crossesRay = (a[1] > point[1]) !== (b[1] > point[1]);
+    if (crossesRay) {
+      const crossingX = ((b[0] - a[0]) * (point[1] - a[1])) / (b[1] - a[1]) + a[0];
+      if (point[0] < crossingX) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function polygonsOverlapFloat(a: Polygon, b: Polygon): boolean {
+  if (a.length < 3 || b.length < 3) return false;
+  for (let i = 0; i < a.length; i++) {
+    const a1 = a[i];
+    const a2 = a[(i + 1) % a.length];
+    for (let j = 0; j < b.length; j++) {
+      if (segmentIntersectionPointFloat(a1, a2, b[j], b[(j + 1) % b.length])) return true;
+    }
+  }
+  return pointInPolygonFloat(a[0], b) || pointInPolygonFloat(b[0], a);
+}
+
+function minDistFloatAtLeast(a: Polygon, b: Polygon, gap: number): boolean {
+  if (gap < 0) return true;
+  if (polygonsOverlapFloat(a, b)) return false;
+  let minDistanceSq = Infinity;
+  for (let i = 0; i < a.length; i++) {
+    for (let j = 0; j < b.length; j++) {
+      const pointA = a[i];
+      const pointB = b[j];
+      const closestB = closestPointOnSegmentFloat(pointA, b[j], b[(j + 1) % b.length]);
+      const closestA = closestPointOnSegmentFloat(pointB, a[i], a[(i + 1) % a.length]);
+      minDistanceSq = Math.min(
+        minDistanceSq,
+        (pointA[0] - closestB[0]) ** 2 + (pointA[1] - closestB[1]) ** 2,
+        (pointB[0] - closestA[0]) ** 2 + (pointB[1] - closestA[1]) ** 2,
+      );
+    }
+  }
+  return minDistanceSq + 1e-8 >= gap * gap;
 }
 
 /** Float helper: closest point on segment AB to point P. */
