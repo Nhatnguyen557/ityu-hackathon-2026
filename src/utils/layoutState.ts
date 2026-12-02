@@ -334,10 +334,20 @@ export function formatFriendlyError(
         title: copy.errNonIntTitle,
         detail: copy.errNonIntDetail,
       };
+    case 'UNKNOWN_PIECE':
+      return {
+        title: copy.errUnknownPieceTitle,
+        detail: copy.errUnknownPieceDetail,
+      };
+    case 'NOT_SIMPLE':
+      return {
+        title: copy.errInvalidPolygonTitle,
+        detail: copy.errInvalidPolygonDetail(uniqueNames.join(', ')),
+      };
     default:
       return {
         title: copy.errDefaultTitle,
-        detail: err.message,
+        detail: copy.errDefaultDetail,
       };
   }
 }
