@@ -177,7 +177,20 @@ export function App() {
     return set;
   }, [checkResult]);
 
-  const outputJson = JSON.stringify({ placements: items.map(item => ({ set_id: item.kit, piece_id: preset.pieces.find(piece => piece.id === item.piece)?.label ?? item.piece, rotation: item.rot, x: Math.round(item.x), y: Math.round(item.y) })) }, null, 2);
+  const outputOrdinals = new Map<string, number>();
+  const outputJson = JSON.stringify({ placements: items.map(item => {
+    const piece = preset.pieces.find(candidate => candidate.id === item.piece);
+    const ordinalKey = JSON.stringify([item.kit, item.piece]);
+    const ordinal = (outputOrdinals.get(ordinalKey) ?? 0) + 1;
+    outputOrdinals.set(ordinalKey, ordinal);
+    return {
+      set_id: item.kit,
+      piece_id: piece?.displayCode ? `${piece.displayCode}${ordinal}` : piece?.label ?? item.piece,
+      rotation: item.rot,
+      x: Math.round(item.x),
+      y: Math.round(item.y),
+    };
+  }) }, null, 2);
 
   const applyJson = (source: string, sourceId = activeSourceId) => {
     setInputJson(source);

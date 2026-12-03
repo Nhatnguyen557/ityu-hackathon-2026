@@ -62,6 +62,13 @@ interface PinchState {
   zoom: number;
 }
 
+const MIN_ZOOM = 0.001;
+const MAX_ZOOM = 10;
+
+function clampZoom(value: number): number {
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
+}
+
 export function FabricCanvas({
   preset,
   locale,
@@ -96,7 +103,7 @@ export function FabricCanvas({
   const viewH = vbH / zoom;
   const viewX = preset.sheetL / 2 - viewW / 2 + pan.x;
   const viewY = preset.sheetW / 2 - viewH / 2 + pan.y;
-  const zoomSliderMax = Math.max(100, zoom * 1.5);
+  const zoomSliderMax = MAX_ZOOM;
   const zoomSliderValue = Math.round(1000 * Math.log(zoom / .001) / Math.log(zoomSliderMax / .001));
 
   const clientToSvg = (clientX: number, clientY: number): { x: number; y: number } => {
@@ -177,7 +184,7 @@ export function FabricCanvas({
         const distance = Math.hypot(second.x - first.x, second.y - first.y);
         const start = pinchStart.current;
         if (start.distance > 0) {
-          setZoom(Math.max(.001, start.zoom * distance / start.distance));
+          setZoom(clampZoom(start.zoom * distance / start.distance));
         }
         return;
       }
@@ -283,9 +290,9 @@ export function FabricCanvas({
         <div className="canvas-view-controls">
           <div className="canvas-zoom-controls" aria-label={copy.zoomGroupLabel}>
             <button type="button" aria-label={copy.centerSheet} title={copy.centerSheet} onClick={() => setPan({ x: 0, y: 0 })}>⌖</button>
-            <button type="button" aria-label={copy.zoomOut} onClick={() => setZoom(value => Math.max(.001, value / 1.25))}>−</button>
-            <input aria-label={copy.zoomValue} type="range" min="0" max="1000" step="1" value={zoomSliderValue} onChange={e => setZoom(.001 * (zoomSliderMax / .001) ** (Number(e.target.value) / 1000))} />
-            <button type="button" aria-label={copy.zoomIn} onClick={() => setZoom(value => value * 1.25)}>＋</button>
+            <button type="button" aria-label={copy.zoomOut} onClick={() => setZoom(value => clampZoom(value / 1.25))}>−</button>
+            <input aria-label={copy.zoomValue} type="range" min="0" max="1000" step="1" value={zoomSliderValue} onChange={e => setZoom(clampZoom(MIN_ZOOM * (zoomSliderMax / MIN_ZOOM) ** (Number(e.target.value) / 1000)))} />
+            <button type="button" aria-label={copy.zoomIn} onClick={() => setZoom(value => clampZoom(value * 1.25))}>＋</button>
             <span>{Math.round(zoom * 100).toLocaleString()}%</span>
           </div>
           <div className="canvas-size-controls" aria-label={copy.sheetSizeAria}>
@@ -329,7 +336,7 @@ export function FabricCanvas({
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          onWheel={(event) => { setZoom(value => Math.max(.001, value * (event.deltaY < 0 ? 1.1 : .9))); }}
+          onWheel={(event) => { setZoom(value => clampZoom(value * (event.deltaY < 0 ? 1.1 : .9))); }}
         >
           <rect
             x={0}

@@ -515,7 +515,8 @@ code {
 }
 
 .canvas-hint {
-  font-size: 0.75rem;
+  font-size: 1rem;
+  font-weight: 700;
   color: var(--text-muted);
 }
 .canvas-view-controls { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; margin-left:auto; }
